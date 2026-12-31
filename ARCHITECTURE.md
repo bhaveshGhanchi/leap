@@ -24,6 +24,7 @@ See `com.leap.packet.Packet` for serialization; types include DATA, ACK, and FIN
 
 - Reads the file via **`FileChunker`**, wraps chunks in **`Packet`** instances, sends within a **sliding window**.
 - **ACK handling:** cumulative semantics (next expected byte / seq). Advances the window and RTT estimation.
+- Connects its UDP socket to the configured receiver endpoint, so ACKs from any other address or port are rejected.
 - **Loss recovery:** fast retransmit after duplicate ACK threshold; timeout-based retransmit with adaptive RTO and exponential backoff.
 - **Congestion control:** slow start, congestion avoidance (AIMD), reaction to loss by shrinking window / `ssthresh` (Tahoe-style behavior as implemented in repo).
 
@@ -31,6 +32,7 @@ See `com.leap.packet.Packet` for serialization; types include DATA, ACK, and FIN
 
 - Accepts datagrams, parses **`Packet`**, validates CRC32.
 - **Out-of-order buffering:** holds chunks until they can be written **in order** to disk via **`FileAssembler`**.
+- Sends ACKs from the same bound UDP port that receives DATA, preserving a stable flow across NAT and firewall state tracking.
 - On **FIN**, compares assembled-file digest to the sender’s SHA-256 and logs success or failure.
 
 ## Benchmark harness (`com.leap.benchmark`)

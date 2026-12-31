@@ -116,11 +116,6 @@ public class Server {
         private final double lossProbability;
         private final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
 
-        // Dedicated send socket: avoids blocking the shared receive socket,
-        // since DatagramSocket.send() and .receive() are both synchronized on
-        // the same object - sharing them would deadlock ACK delivery.
-        private DatagramSocket sendSocket;
-
         ClientSession(InetAddress addr, int port,
                       String outputFile, double lossProbability) {
             this.clientAddr      = addr;
@@ -139,7 +134,6 @@ public class Server {
             SocketAddress addr = new InetSocketAddress(clientAddr, clientPort);
 
             try {
-                sendSocket = new DatagramSocket();
                 InOrderAssembler assembler = new InOrderAssembler(new FileAssembler(outputFile));
 
                 byte[] expectedHash = null;
@@ -227,16 +221,26 @@ public class Server {
                 System.err.println("[ERROR] " + tag + ": " + e.getMessage());
                 e.printStackTrace();
             } finally {
-                if (sendSocket != null) sendSocket.close();
                 Server.removeSession(addr);
             }
         }
 
         private void sendAck(int seq) throws Exception {
-            Packet ack = new Packet((byte) 1, Config.TYPE_ACK, seq, new byte[0]);
-            byte[] bytes = ack.toBytes();
-            DatagramPacket dp = new DatagramPacket(bytes, bytes.length, clientAddr, clientPort);
-            sendSocket.send(dp);
+            Server.sendAck(sharedSocket, clientAddr, clientPort, seq);
         }
+    }
+
+    /**
+     * Sends acknowledgements from the same bound socket that receives DATA.
+     * Keeping the server's source port stable is required by endpoint-dependent
+     * NATs and firewalls, which may reject a reply from an unrelated ephemeral
+     * source port.
+     */
+    static void sendAck(DatagramSocket socket, InetAddress clientAddr,
+                        int clientPort, int seq) throws Exception {
+        Packet ack = new Packet(Config.PROTOCOL_VERSION, Config.TYPE_ACK, seq, new byte[0]);
+        byte[] bytes = ack.toBytes();
+        DatagramPacket dp = new DatagramPacket(bytes, bytes.length, clientAddr, clientPort);
+        socket.send(dp);
     }
 }

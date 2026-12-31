@@ -124,6 +124,11 @@ public class Client {
             Set<Integer> acked = new HashSet<>();
 
             InetAddress add = InetAddress.getByName(host);
+            // A connected UDP socket only accepts datagrams from this exact
+            // server address and port. Besides filtering spoofed ACKs, this
+            // makes the expected bidirectional flow explicit to NAT/firewall
+            // state tracking.
+            s.connect(add, port);
             int cwnd = Config.INITIAL_CWND;
             int ssthresh = Config.SSTHRESH;
 
@@ -213,6 +218,11 @@ public class Client {
                 try {
                     ackPacket.setLength(receiveBuffer.length);
                     s.receive(ackPacket);
+                    if (!isExpectedPeer(ackPacket, add, port)) {
+                        dbg("Ignoring packet from unexpected peer "
+                                + ackPacket.getAddress().getHostAddress() + ":" + ackPacket.getPort());
+                        continue;
+                    }
                     Packet ack = Packet.fromBytes(receiveBuffer, ackPacket.getLength());
                     if (ack == null) {
                         dbg("Received corrupt/null packet - skipping");
@@ -393,6 +403,12 @@ public class Client {
                     ackPacket.setLength(receiveBuffer.length);
                     s.receive(ackPacket);
 
+                    if (!isExpectedPeer(ackPacket, add, port)) {
+                        dbg("Ignoring FIN response from unexpected peer "
+                                + ackPacket.getAddress().getHostAddress() + ":" + ackPacket.getPort());
+                        continue;
+                    }
+
                     Packet ack = Packet.fromBytes(receiveBuffer, ackPacket.getLength());
                     if (ack != null && ack.getType() == Config.TYPE_ACK) {
                         finAckReceived = true;
@@ -473,5 +489,10 @@ public class Client {
             }
         }
         return result;
+    }
+
+    static boolean isExpectedPeer(DatagramPacket packet, InetAddress expectedAddress,
+                                  int expectedPort) {
+        return expectedAddress.equals(packet.getAddress()) && expectedPort == packet.getPort();
     }
 }

@@ -4,6 +4,8 @@
 [Build](https://maven.apache.org/)
 [Blog](https://dev.to/bhaveshghanchi/building-tcp-from-scratch-16-why-bother-when-tcp-exists-3aom)
 
+![LEAP architecture](docs/assets/architecture.svg)
+
 ## At a glance
 
 - **What:** Reliable file transfer over **UDP** with TCP-like behavior (sliding window, cumulative ACKs, fast retransmit, adaptive RTO, congestion control) and **end-to-end SHA-256** verification.

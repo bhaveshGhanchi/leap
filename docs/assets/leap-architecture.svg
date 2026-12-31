@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-labelledby="title desc">
+  <title id="title">LEAP reliable transport over UDP architecture</title>
+  <desc id="desc">Sender and receiver connected over UDP with sliding window, acknowledgements, retransmission, congestion control and SHA-256 verification.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/><stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#34d399"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#fbbf24"/>
+    </marker>
+    <style>
+      .h{font:700 38px Inter,Arial,sans-serif;fill:#f8fafc}.sub{font:400 19px Inter,Arial,sans-serif;fill:#94a3b8}
+      .t{font:700 24px Inter,Arial,sans-serif;fill:#f8fafc}.b{font:400 18px Inter,Arial,sans-serif;fill:#cbd5e1}
+      .s{font:600 16px Inter,Arial,sans-serif;fill:#e2e8f0}.tiny{font:400 15px Inter,Arial,sans-serif;fill:#94a3b8}
+      .box{fill:#172033;stroke:#334155;stroke-width:2}.accent{fill:#0c2a3a;stroke:#38bdf8;stroke-width:2}
+      .green{fill:#0b2e25;stroke:#34d399;stroke-width:2}.amber{fill:#33270b;stroke:#fbbf24;stroke-width:2}
+    </style>
+  </defs>
+  <rect width="1200" height="675" fill="url(#bg)"/>
+  <text x="60" y="64" class="h">LEAP — Reliable Transport over UDP</text>
+  <text x="60" y="96" class="sub">TCP-style reliability built on datagrams: window, ACKs, retries, congestion control, integrity check</text>
+
+  <!-- Sender -->
+  <rect x="60" y="150" width="300" height="330" rx="22" class="box"/>
+  <text x="90" y="195" class="t">Sender</text>
+  <text x="90" y="228" class="b">File chunks</text>
+  <g>
+    <rect x="90" y="252" width="48" height="42" rx="8" fill="#164e63"/><text x="101" y="280" class="s">1</text>
+    <rect x="146" y="252" width="48" height="42" rx="8" fill="#164e63"/><text x="157" y="280" class="s">2</text>
+    <rect x="202" y="252" width="48" height="42" rx="8" fill="#164e63"/><text x="213" y="280" class="s">3</text>
+    <rect x="258" y="252" width="48" height="42" rx="8" fill="#1e293b"/><text x="269" y="280" class="s">4</text>
+  </g>
+  <rect x="82" y="242" width="232" height="64" rx="14" fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="8 6"/>
+  <text x="90" y="338" class="s">Sliding window</text>
+  <text x="90" y="366" class="tiny">Send several packets before</text>
+  <text x="90" y="388" class="tiny">waiting; slide as ACKs arrive.</text>
+  <rect x="90" y="412" width="240" height="42" rx="12" class="amber"/>
+  <text x="112" y="439" class="s">Congestion control</text>
+
+  <!-- Network -->
+  <rect x="430" y="150" width="340" height="330" rx="22" fill="#111c2e" stroke="#475569" stroke-width="2" stroke-dasharray="10 8"/>
+  <text x="540" y="195" class="t">UDP network</text>
+  <text x="478" y="228" class="tiny">Packets can be lost, delayed,</text>
+  <text x="478" y="250" class="tiny">duplicated, or reordered.</text>
+  <g font-family="Inter,Arial,sans-serif" font-size="16" font-weight="700">
+    <rect x="478" y="282" width="92" height="40" rx="20" fill="#164e63"/><text x="500" y="308" fill="#e0f2fe">DATA 1</text>
+    <rect x="590" y="282" width="92" height="40" rx="20" fill="#7f1d1d"/><text x="612" y="308" fill="#fee2e2">DATA 2 ✕</text>
+    <rect x="478" y="342" width="92" height="40" rx="20" fill="#164e63"/><text x="500" y="368" fill="#e0f2fe">DATA 3</text>
+    <rect x="590" y="342" width="104" height="40" rx="20" fill="#78350f"/><text x="606" y="368" fill="#fef3c7">RETRY 2</text>
+  </g>
+  <text x="478" y="432" class="tiny">Missing ACK → retransmit only</text>
+  <text x="478" y="454" class="tiny">the unacknowledged packet.</text>
+
+  <!-- Receiver -->
+  <rect x="840" y="150" width="300" height="330" rx="22" class="box"/>
+  <text x="870" y="195" class="t">Receiver</text>
+  <text x="870" y="228" class="b">Reorder buffer</text>
+  <g>
+    <rect x="870" y="252" width="48" height="42" rx="8" fill="#065f46"/><text x="881" y="280" class="s">1</text>
+    <rect x="926" y="252" width="48" height="42" rx="8" fill="#78350f"/><text x="937" y="280" class="s">2</text>
+    <rect x="982" y="252" width="48" height="42" rx="8" fill="#065f46"/><text x="993" y="280" class="s">3</text>
+    <rect x="1038" y="252" width="48" height="42" rx="8" fill="#1e293b"/><text x="1049" y="280" class="s">4</text>
+  </g>
+  <text x="870" y="338" class="s">Cumulative ACK</text>
+  <text x="870" y="366" class="tiny">ACK tells sender the next</text>
+  <text x="870" y="388" class="tiny">expected sequence number.</text>
+  <rect x="870" y="412" width="240" height="42" rx="12" class="green"/>
+  <text x="902" y="439" class="s">SHA-256 verified</text>
+
+  <!-- Arrows -->
+  <path d="M360 285 H430" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M770 285 H840" stroke="#38bdf8" stroke-width="4" marker-end="url(#arrow)"/>
+  <path d="M840 405 H770" stroke="#34d399" stroke-width="4" marker-end="url(#arrowGreen)"/>
+  <path d="M430 405 H360" stroke="#34d399" stroke-width="4" marker-end="url(#arrowGreen)"/>
+  <text x="520" y="392" class="s" fill="#6ee7b7">ACK</text>
+  <path d="M600 480 C600 545 300 545 235 480" fill="none" stroke="#fbbf24" stroke-width="4" stroke-dasharray="10 8" marker-end="url(#arrowAmber)"/>
+  <text x="390" y="545" class="s">Timeout / duplicate ACK → retransmission + window adjustment</text>
+
+  <rect x="60" y="585" width="1080" height="52" rx="16" fill="#0f172a" stroke="#334155"/>
+  <text x="90" y="618" class="b">Result: complete file, in order, integrity checked end to end.</text>
+</svg>

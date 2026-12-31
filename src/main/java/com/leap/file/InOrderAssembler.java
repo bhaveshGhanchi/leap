@@ -1,10 +1,7 @@
 package com.leap.file;
 
 import java.io.IOException;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Buffers out-of-order payloads and writes them in sequence number order.
@@ -12,8 +9,7 @@ import java.util.Set;
  */
 public class InOrderAssembler {
     private final FileAssembler dest;
-    private final Map<Integer, byte[]> buffer = new HashMap<>();
-    private final Set<Integer> received = new HashSet<>();
+    private final TreeMap<Integer, byte[]> buffer = new TreeMap<>();
     private int expectedSeq;
 
     public InOrderAssembler(FileAssembler dest) {
@@ -27,14 +23,11 @@ public class InOrderAssembler {
         if (seq < expectedSeq) {
             return false;
         }
-        if (!received.contains(seq)) {
-            buffer.put(seq, payload);
-            received.add(seq);
-        }
+        buffer.putIfAbsent(seq, payload);
         boolean advanced = false;
-        while (received.contains(expectedSeq)) {
-            dest.writeChunk(buffer.remove(expectedSeq));
-            received.remove(expectedSeq);
+        byte[] next;
+        while ((next = buffer.remove(expectedSeq)) != null) {
+            dest.writeChunk(next);
             expectedSeq++;
             advanced = true;
         }
@@ -43,6 +36,26 @@ public class InOrderAssembler {
 
     public int expectedSeq() {
         return expectedSeq;
+    }
+
+    public boolean has(int seq) {
+        return seq < expectedSeq || buffer.containsKey(seq);
+    }
+
+    public boolean hasGap() {
+        return !buffer.isEmpty();
+    }
+
+    /** SACK bitmap: bit i set means seq {@code expectedSeq + 1 + i} is buffered. */
+    public byte[] sackBitmap() {
+        if (buffer.isEmpty()) return new byte[0];
+        int first = expectedSeq + 1;
+        byte[] bits = new byte[(buffer.lastKey() - first) / 8 + 1];
+        for (int seq : buffer.keySet()) {
+            int i = seq - first;
+            bits[i / 8] |= (byte) (1 << (i % 8));
+        }
+        return bits;
     }
 
     public void close() throws IOException {

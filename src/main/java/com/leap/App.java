@@ -38,7 +38,7 @@ public class App {
         System.out.println("Reliable file transfer over UDP.");
         System.out.println();
         System.out.println("Usage:");
-        System.out.println("  leap send <file> --to <host:port> [--window <n>] [--chunk <bytes>] [--debug]");
+        System.out.println("  leap send <file> --to <host:port> [--window <n>] [--chunk <bytes>]");
         System.out.println("  leap receive --port <n> [--output <dir>] [--loss <0.0-1.0>]");
         System.out.println("  leap benchmark [--loss-mode app|proxy|kernel] [--sizes ...] [--trials n]");
         System.out.println();

@@ -51,7 +51,7 @@ java -jar leap.jar send path/to/file.bin --to localhost:4040
 
 ## What’s in this build
 
-- Reliable UDP transport: sliding window, cumulative ACKs, fast retransmit, adaptive RTO, TCP-Tahoe-style congestion control
+- Reliable UDP transport: sliding window, cumulative ACKs, fast retransmit, adaptive RTO, selective ACKs, Reno/Cubic/BBR-style congestion control
 - End-to-end SHA-256 integrity on each transfer
 - Commands: `send`, `receive`, `benchmark`
 

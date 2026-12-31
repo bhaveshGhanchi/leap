@@ -63,4 +63,11 @@ public class PacketTest {
         byte[] shortCopy = Arrays.copyOf(wire, Config.HEADER_SIZE);
         assertNull(Packet.fromBytes(shortCopy, shortCopy.length));
     }
+
+    @Test
+    public void corruptHeaderIsRejected() {
+        byte[] wire = new Packet(Config.PROTOCOL_VERSION, Config.TYPE_DATA, 1, new byte[] {1}).toBytes();
+        wire[5] ^= 0x01; // sequence number
+        assertNull(Packet.fromBytes(wire, wire.length));
+    }
 }

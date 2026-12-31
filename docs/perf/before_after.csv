@@ -1,0 +1,7 @@
+label,protocol,net,size_mib,loss,delay_ms,jitter_ms,reorder,cc,streams,extra,trial,status,time_ms,mib_per_s,data_chunks,data_tx,retransmits,efficiency_pct,sha256_ok
+mac-before,leap,proxy,10,0.0,0,0,0,,1,--window 20,1,ok,536,18.66,10240,10240,0,100.0,1
+mac-after,leap,proxy,10,0.0,0,0,0,,1,,1,ok,220,45.45,7490,7490,0,100.0,1
+mac-before,leap,proxy,10,0.05,0,0,0,,1,--window 20,1,ok,36503,0.27,10240,10858,618,94.3,1
+mac-after,leap,proxy,10,0.05,0,0,0,,1,,1,ok,834,11.99,7490,7873,383,95.1,1
+mac-before,leap,proxy,10,0.1,0,0,0,,1,--window 20,1,ok,114078,0.09,10240,11552,1312,88.6,1
+mac-after,leap,proxy,10,0.1,0,0,0,,1,,1,ok,1545,6.47,7490,8351,861,89.7,1

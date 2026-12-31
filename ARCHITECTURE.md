@@ -11,34 +11,46 @@ High-level map of the codebase for reviewers who want the shape before diving in
                     └─────────────┘                      └─────────────┘
 ```
 
-- **One UDP socket** per sender (`Client`) and **one session** per receiver connection on the server (`Server`).
-- **One file per transfer session**: the sender chunks a file, sequences packets, and waits for ACKs; the receiver reassembles in order and verifies integrity when the sender signals completion.
+- **Sender:** one UDP socket per stream. `--streams n` splits a file into `n` contiguous regions sent in parallel.
+- **Receiver:** one thread and one bound socket for every session. Streams of one transfer share the output file and write at their own offsets.
 
-## Wire format
+## Wire format (version 2)
 
-Packets are big-endian. Header size is **14 bytes** (`Config.HEADER_SIZE`): version, type, sequence number, payload length, CRC-32 over the payload, then raw payload.
+Big-endian, **18-byte header** (`Config.HEADER_SIZE`): version, type, sequence number (chunk index within the stream), payload length, timestamp, CRC-32. The CRC covers the rest of the header and the payload.
 
-See `com.leap.packet.Packet` for serialization; types include DATA, ACK, and FIN (FIN carries the sender’s full-file SHA-256 for comparison on the receiver).
+| Type | Direction | Payload |
+|---|---|---|
+| SYN | sender → receiver | transfer id, file size, stream offset and length, chunk size, stream count and index |
+| SYNACK | receiver → sender | receive window in packets (flow control) |
+| DATA | sender → receiver | one chunk |
+| ACK | receiver → sender | SACK bitmap; sequence = next expected chunk, timestamp = echo |
+| FIN | sender → receiver | SHA-256 of the whole file |
+| FINACK | receiver → sender | verified, mismatch, or waiting for other streams |
 
-## Sender (`com.leap.client.Client`)
+Version 2 is not wire compatible with version 1: update both ends together.
 
-- Reads the file via **`FileChunker`**, wraps chunks in **`Packet`** instances, sends within a **sliding window**.
-- **ACK handling:** cumulative semantics (next expected byte / seq). Advances the window and RTT estimation.
-- Connects its UDP socket to the configured receiver endpoint, so ACKs from any other address or port are rejected.
-- **Loss recovery:** fast retransmit after duplicate ACK threshold; timeout-based retransmit with adaptive RTO and exponential backoff.
-- **Congestion control:** slow start, congestion avoidance (AIMD), reaction to loss by shrinking window / `ssthresh` (Tahoe-style behavior as implemented in repo).
+## Sender (`com.leap.client`)
+
+- **`Client`** parses the CLI, hashes the file and runs one **`Sender`** per stream.
+- **`Sender`** reads chunks from memory-mapped segments (`FileRegion`). Per-packet state is a ring of `MAX_WINDOW` entries, so memory does not grow with file size.
+- **Loss detection:** SACK plus RACK (a packet is lost once a later-sent one has been delivered and a reordering allowance has passed), a tail loss probe, and a retransmission timeout with exponential backoff as the last resort.
+- **Congestion control (`CongestionControl`):** `reno`, `cubic` or `bbr` (a simplified BBRv1 without PROBE_RTT), selected with `--cc`. Initial window 10 packets; loss and timeouts never shrink it below 4.
+- **Pacing:** a token bucket spreads each window over the round trip.
+- The socket is connected, so datagrams from any other address or port are never delivered.
 
 ## Receiver (`com.leap.server.Server`)
 
-- Accepts datagrams, parses **`Packet`**, validates CRC32.
-- **Out-of-order buffering:** holds chunks until they can be written **in order** to disk via **`FileAssembler`**.
-- Sends ACKs from the same bound UDP port that receives DATA, preserving a stable flow across NAT and firewall state tracking.
-- On **FIN**, compares assembled-file digest to the sender’s SHA-256 and logs success or failure.
+- A selector loop drains the socket, validates each **`Packet`** and dispatches by sender address.
+- **`InOrderAssembler`** holds out-of-order chunks and writes them in order through **`FileAssembler`**.
+- **Delayed ACKs:** every 2nd in-order packet or after 2 ms; at once for gaps, duplicates and gap fills.
+- ACKs leave from the bound port, which NATs and firewalls expect.
+- After the last stream's FIN, it hashes the file and reports the result in FINACK.
 
 ## Benchmark harness (`com.leap.benchmark`)
 
 - **`Benchmark`:** orchestrates sweeps over loss rate, file size, trials, and protocol (LEAP vs TCP baseline).
-- **`Proxy`:** userspace UDP forwarding with configurable drop probability (useful for LEAP under loss on hosts where kernel shaping is awkward).
+- **`Proxy`:** userspace UDP forwarder that applies loss, delay, jitter and reordering in both directions (LEAP only).
+- **`scripts/bench.py`** and **`scripts/netem_bench.sh`:** the measurements in [PERFORMANCE.md](docs/PERFORMANCE.md).
 - **`TcpServer` / `TcpClient`:** TCP baseline for comparison where the harness supports it (see README for proxy vs kernel modes).
 
 ## Configuration

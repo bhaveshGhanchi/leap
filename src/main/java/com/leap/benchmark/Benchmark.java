@@ -181,16 +181,14 @@ public class Benchmark {
             // Watch server stdout so we can wait for the session-complete line
             // before tearing the server down (otherwise we race the final flush).
             serverWatcher = new StreamWatcher(server.getInputStream(),
-                    "integrity verified|integrity mismatch|session closed");
+                    "integrity verified|checksum mismatch");
             serverWatcher.start();
             Thread.sleep(300);
 
             Process client = spawnJava("com.leap.client.Client",
                     "--file", dataFile.getAbsolutePath(),
                     "--host", "localhost",
-                    "--port", String.valueOf(clientPort),
-                    "--window", "20",
-                    "--chunk", "1024");
+                    "--port", String.valueOf(clientPort));
 
             long timeoutMs = timeoutFor(dataFile.length());
             String clientOut = drainWithTimeout(client, timeoutMs);

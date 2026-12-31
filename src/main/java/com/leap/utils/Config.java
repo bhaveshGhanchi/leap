@@ -6,54 +6,81 @@ public class Config {
 
     public static final int PORT = 4040;
 
-    // Probability of simulated packet loss on server
-    public static final double LOSS_PROBABILITY = 0.3;
+    // Default simulated drop probability on the receiver. Must stay 0: a non-zero
+    // value makes a plain `leap receive` throw away real traffic.
+    public static final double LOSS_PROBABILITY = 0.0;
 
-    // Socket timeout in milliseconds
-    public static final int TIMEOUT_MS = 200;
+    // Retransmission timer
+    public static final int INITIAL_RTO_MS = 200;
+    public static final int MIN_RTO_MS = 20;
+    public static final int MAX_RTO_MS = 1000;
 
-    // Sliding window size
-    public static final int WINDOW_SIZE = 5;
+    // Sliding window size (packets)
+    public static final int WINDOW_SIZE = 1024;
 
-    //Congestion control settings
-    public static final int INITIAL_CWND = 1; // Initial congestion window size (in packets)
-    public static final int SSTHRESH = 16; // Slow start threshold (in packets)
+    // Congestion control: reno, cubic or bbr
+    public static final String CONGESTION_CONTROL = "reno";
+    public static final int INITIAL_CWND = 10; // RFC 6928
+    public static final int MIN_CWND = 4;      // floor after loss or timeout
 
     /* ================= PACKET TYPES ================= */
 
     public static final byte TYPE_DATA = 1;
     public static final byte TYPE_ACK = 2;
     public static final byte TYPE_FIN = 3;
+    public static final byte TYPE_SYN = 4;
+    public static final byte TYPE_SYNACK = 5;
+    public static final byte TYPE_FINACK = 6;
+
+    public static final byte STATUS_OK = 0;
+    public static final byte STATUS_MISMATCH = 1;
+    public static final byte STATUS_PENDING = 2;
 
     /* ================= PROTOCOL STRUCTURE ================= */
 
-    // version(1) + type(1) + seqNum(4) + payloadLen(4) + crc32(4)
-    public static final int HEADER_SIZE = 14;
+    // version(1) + type(1) + seqNum(4) + payloadLen(4) + timestamp(4) + crc32(4)
+    public static final int HEADER_SIZE = 18;
+
+    // transferId(8) fileSize(8) offset(8) length(8) chunk(4) streams(2) index(2)
+    public static final int SYN_LENGTH = 40;
+
+    // Largest in-flight window either side will track, in packets.
+    public static final int MAX_WINDOW = 4096;
+    public static final int MAX_CHUNK = 65000;
 
     /* ================= PACKET SETTINGS ================= */
 
     // Maximum size of payload in each packet
-    public static final int CHUNK_SIZE = 1024;
+    public static final int CHUNK_SIZE = 1400; // fits a 1500-byte MTU with IP/UDP/LEAP headers
+
+    // Requested kernel socket buffers; the OS may grant less
+    public static final int SOCKET_BUFFER = 4 * 1024 * 1024;
 
     // Max UDP packet buffer size
-    public static final int BUFFER_SIZE = 2048;
+    public static final int BUFFER_SIZE = 65535;
 
     // Protocol version
-    public static final byte PROTOCOL_VERSION = 1;
+    public static final byte PROTOCOL_VERSION = 2;
 
     // SHA-256 digest size in bytes (end-to-end file integrity hash in FIN payload)
     public static final int HASH_LENGTH = 32;
 
     /* ================= RETRANSMISSION SETTINGS ================= */
 
-    // Maximum consecutive retransmission attempts on the same base before
-    // aborting. 10 is a pragmatic middle ground: survives moderate bursty
-    // loss (≤15%) but still bounds worst-case transfer time. TCP has no
-    // such ceiling; LEAP gives up on purpose instead of hanging silently.
-    public static final int MAX_RETRIES = 10;
+    // Give up after this long with no newly delivered data. Time-based so that
+    // a short RTO cannot exhaust a retry count in a fraction of a second.
+    public static final int IDLE_TIMEOUT_MS = 30_000;
 
-    // Number of duplicate ACKs required to trigger fast retransmit
-    public static final int DUP_ACK_THRESHOLD = 3;
+    // Tail loss probe fires after max(MIN_PTO_MS, 2 * SRTT + ACK delay) of silence
+    public static final int MIN_PTO_MS = 10;
+
+    // Delayed ACKs: acknowledge every Nth in-order packet, or after the delay.
+    // Out-of-order, duplicate and gap-filling packets are acknowledged at once.
+    public static final int ACK_EVERY = 2;
+    public static final int ACK_DELAY_MS = 2;
+
+    public static final int MAX_STREAMS = 64;
+    public static final int MAX_SESSIONS = 256; // concurrent streams a receiver accepts
 
     /* ================= FILE TRANSFER SETTINGS ================= */
 

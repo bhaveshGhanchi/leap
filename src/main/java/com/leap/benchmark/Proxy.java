@@ -2,44 +2,57 @@ package com.leap.benchmark;
 
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.DatagramPacket;
-import java.net.DatagramSocket;
-import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.ByteBuffer;
+import java.nio.channels.DatagramChannel;
+import java.nio.channels.SelectionKey;
+import java.nio.channels.Selector;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Userspace proxy that drops packets/chunks between a client and a server.
+ * Userspace network emulator between a client and a server.
  *
- * UDP mode:
- *   - Listen on (listenPort).
- *   - For each datagram from a client C, with probability p drop it;
- *     otherwise forward to (targetHost:targetPort), remembering C.
- *   - Reply packets from the server are returned to the last C that sent.
- *     (Single-client proxy - enough for benchmarking.)
- *   - Bidirectional drops: reverse-direction datagrams are also dropped at p.
+ * UDP mode: forwards datagrams both ways and, in BOTH directions, applies
+ *   --loss p        drop with probability p
+ *   --delay ms      fixed one-way delay
+ *   --jitter ms     extra uniform delay in [-jitter, +jitter]
+ *   --reorder p     with probability p a datagram overtakes the queue (skips the
+ *                   delay); with no delay configured it is instead held 2 ms
+ * Each client address gets its own upstream socket, so parallel streams work.
  *
- * TCP mode:
- *   - Accept one connection, dial the target, and pump bytes both ways.
- *   - LOSS IS NOT APPLIED. Dropping bytes at an app-layer proxy leaves the
- *     TCP connection wedged (the kernel already ACK'd them), so app-layer
- *     loss cannot faithfully simulate network packet loss for TCP. This
- *     proxy is therefore a straight pass-through for TCP - the only
- *     scientifically valid way to get TCP-under-loss numbers is Mode C
- *     (OS-level pfctl) or a real lossy network.
- *
- *   TCP loss in the benchmark is surfaced as "loss_mode=proxy, loss>0"
- *   rows where TCP numbers == TCP at 0% loss. This is documented in the
- *   README methodology section rather than faked.
- *
- * Not production code. Single session at a time, no reconnection handling.
+ * TCP mode: straight pass-through. Loss cannot be applied to a TCP byte stream
+ * from user space (the kernel has already ACKed it); use tc netem for that.
  */
 public class Proxy {
+
+    private static final class Pending implements Comparable<Pending> {
+        final long dueNanos;
+        final long order;
+        final byte[] data;
+        final DatagramChannel out;
+        final SocketAddress to;
+
+        Pending(long dueNanos, long order, byte[] data, DatagramChannel out, SocketAddress to) {
+            this.dueNanos = dueNanos;
+            this.order = order;
+            this.data = data;
+            this.out = out;
+            this.to = to;
+        }
+
+        @Override
+        public int compareTo(Pending o) {
+            int c = Long.compare(dueNanos, o.dueNanos);
+            return c != 0 ? c : Long.compare(order, o.order);
+        }
+    }
 
     public static void main(String[] args) throws Exception {
         Map<String, String> opts = parseArgs(args);
@@ -47,112 +60,133 @@ public class Proxy {
         int listen = Integer.parseInt(opts.getOrDefault("listen", "0"));
         String targetHost = opts.getOrDefault("target-host", "localhost");
         int targetPort = Integer.parseInt(opts.getOrDefault("target-port", "0"));
-        double loss = Double.parseDouble(opts.getOrDefault("loss", "0"));
-        long seed = Long.parseLong(opts.getOrDefault("seed", "1"));
-        boolean quiet = opts.containsKey("quiet");
 
         if (listen == 0 || targetPort == 0) {
             System.err.println("Proxy: --listen and --target-port are required");
             System.exit(2);
         }
 
-        if (!quiet) {
-            System.out.println("Proxy " + protocol + " :" + listen + " -> "
-                    + targetHost + ":" + targetPort + " loss=" + loss);
-        }
-
         if (protocol.equals("udp")) {
-            runUdp(listen, targetHost, targetPort, loss, seed, quiet);
+            runUdp(listen, new InetSocketAddress(targetHost, targetPort),
+                    Double.parseDouble(opts.getOrDefault("loss", "0")),
+                    Double.parseDouble(opts.getOrDefault("delay", "0")),
+                    Double.parseDouble(opts.getOrDefault("jitter", "0")),
+                    Double.parseDouble(opts.getOrDefault("reorder", "0")),
+                    Long.parseLong(opts.getOrDefault("seed", "1")));
         } else if (protocol.equals("tcp")) {
-            runTcp(listen, targetHost, targetPort, loss, seed, quiet);
+            runTcp(listen, targetHost, targetPort);
         } else {
             System.err.println("Unknown --protocol: " + protocol);
             System.exit(2);
         }
     }
 
-    private static void runUdp(int listenPort, String targetHost, int targetPort,
-                               double loss, long seed, boolean quiet) throws Exception {
+    private static DatagramChannel open() throws Exception {
+        DatagramChannel ch = DatagramChannel.open();
+        ch.setOption(StandardSocketOptions.SO_RCVBUF, 4 * 1024 * 1024);
+        ch.setOption(StandardSocketOptions.SO_SNDBUF, 4 * 1024 * 1024);
+        ch.configureBlocking(false);
+        return ch;
+    }
+
+    private static void runUdp(int listenPort, InetSocketAddress target, double loss,
+                               double delayMs, double jitterMs, double reorder, long seed)
+            throws Exception {
         Random rng = new Random(seed);
-        InetAddress target = InetAddress.getByName(targetHost);
+        Selector selector = Selector.open();
+        DatagramChannel front = open();
+        front.bind(new InetSocketAddress(listenPort));
+        front.register(selector, SelectionKey.OP_READ);
 
-        try (DatagramSocket listenSock = new DatagramSocket(listenPort);
-             DatagramSocket targetSock = new DatagramSocket()) {
+        Map<SocketAddress, DatagramChannel> upstream = new HashMap<>();
+        PriorityQueue<Pending> queue = new PriorityQueue<>();
+        ByteBuffer buf = ByteBuffer.allocateDirect(65535);
+        long order = 0;
 
-            byte[] buf = new byte[65535];
-            Map<Integer, SocketAddress> backRoute = new ConcurrentHashMap<>();
+        while (true) {
+            long now = System.nanoTime();
+            while (!queue.isEmpty() && queue.peek().dueNanos <= now) {
+                Pending p = queue.poll();
+                p.out.send(ByteBuffer.wrap(p.data), p.to);
+            }
+            long waitNanos = queue.isEmpty() ? 100_000_000L : queue.peek().dueNanos - now;
+            if (waitNanos >= 1_000_000L) {
+                selector.select(waitNanos / 1_000_000L);
+            } else {
+                selector.selectNow();
+            }
+            selector.selectedKeys().clear();
 
-            Thread reverse = new Thread(() -> {
-                byte[] rbuf = new byte[65535];
-                DatagramPacket rp = new DatagramPacket(rbuf, rbuf.length);
-                try {
-                    while (true) {
-                        targetSock.receive(rp);
-                        if (rng.nextDouble() < loss) continue;
-                        SocketAddress back = backRoute.get(targetSock.getLocalPort());
-                        if (back == null) continue;
-                        DatagramPacket out = new DatagramPacket(
-                                rp.getData(), rp.getLength(), back);
-                        listenSock.send(out);
+            for (SelectionKey key : selector.keys().toArray(new SelectionKey[0])) {
+                DatagramChannel in = (DatagramChannel) key.channel();
+                SocketAddress client = (SocketAddress) key.attachment(); // null for front
+                for (int n = 0; n < 256; n++) {
+                    buf.clear();
+                    SocketAddress from = in.receive(buf);
+                    if (from == null) break;
+                    buf.flip();
+
+                    DatagramChannel out;
+                    SocketAddress to;
+                    if (client == null) {
+                        out = upstream.get(from);
+                        if (out == null) {
+                            out = open();
+                            out.register(selector, SelectionKey.OP_READ, from);
+                            upstream.put(from, out);
+                        }
+                        to = target;
+                    } else {
+                        out = front;
+                        to = client;
                     }
-                } catch (Exception e) {
-                    if (!quiet) System.err.println("proxy reverse ended: " + e.getMessage());
-                }
-            }, "proxy-udp-reverse");
-            reverse.setDaemon(true);
-            reverse.start();
 
-            DatagramPacket in = new DatagramPacket(buf, buf.length);
-            while (true) {
-                listenSock.receive(in);
-                SocketAddress clientAddr = in.getSocketAddress();
-                backRoute.put(targetSock.getLocalPort(), clientAddr);
-                if (rng.nextDouble() < loss) continue;
-                DatagramPacket fwd = new DatagramPacket(
-                        in.getData(), in.getLength(), target, targetPort);
-                targetSock.send(fwd);
+                    if (rng.nextDouble() < loss) continue;
+                    double ms = delayMs + (jitterMs > 0 ? (rng.nextDouble() * 2 - 1) * jitterMs : 0);
+                    if (reorder > 0 && rng.nextDouble() < reorder) {
+                        ms = delayMs > 0 ? 0 : 2;
+                    }
+                    if (ms <= 0 && delayMs == 0 && jitterMs == 0) {
+                        out.send(buf, to);
+                    } else {
+                        byte[] copy = new byte[buf.remaining()];
+                        buf.get(copy);
+                        queue.add(new Pending(System.nanoTime() + (long) (Math.max(ms, 0) * 1e6),
+                                order++, copy, out, to));
+                    }
+                }
             }
         }
     }
 
-    private static void runTcp(int listenPort, String targetHost, int targetPort,
-                               double loss, long seed, boolean quiet) throws Exception {
-        // Straight pass-through; see class javadoc for why loss is ignored here.
-        if (!quiet && loss > 0) {
-            System.err.println("[proxy-tcp] loss=" + loss
-                    + " requested but IGNORED (app-level TCP loss is not valid).");
-        }
+    private static void runTcp(int listenPort, String targetHost, int targetPort) throws Exception {
         try (ServerSocket srv = new ServerSocket(listenPort)) {
             srv.setReuseAddress(true);
-            Socket client = srv.accept();
-            Socket upstream = new Socket(targetHost, targetPort);
-            client.setTcpNoDelay(true);
-            upstream.setTcpNoDelay(true);
-
-            Thread a = pump("c->s", client.getInputStream(), upstream.getOutputStream(), quiet);
-            Thread b = pump("s->c", upstream.getInputStream(), client.getOutputStream(), quiet);
-            a.join();
-            b.join();
-            try { client.close(); } catch (Exception ignored) {}
-            try { upstream.close(); } catch (Exception ignored) {}
+            try (Socket client = srv.accept();
+                 Socket up = new Socket(targetHost, targetPort)) {
+                client.setTcpNoDelay(true);
+                up.setTcpNoDelay(true);
+                Thread a = pump(client.getInputStream(), up.getOutputStream());
+                Thread b = pump(up.getInputStream(), client.getOutputStream());
+                a.join();
+                b.join();
+            }
         }
     }
 
-    private static Thread pump(String tag, InputStream in, OutputStream out,
-                               boolean quiet) {
+    private static Thread pump(InputStream in, OutputStream out) {
         Thread t = new Thread(() -> {
             byte[] buf = new byte[64 * 1024];
             try {
-                while (true) {
-                    int n = in.read(buf);
-                    if (n < 0) break;
+                int n;
+                while ((n = in.read(buf)) >= 0) {
                     out.write(buf, 0, n);
                     out.flush();
                 }
-            } catch (Exception e) {
-                if (!quiet) System.err.println("proxy " + tag + " ended: " + e.getMessage());
+            } catch (Exception ignored) {
+                // connection closed
             }
-        }, "proxy-" + tag);
+        });
         t.setDaemon(true);
         t.start();
         return t;

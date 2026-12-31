@@ -1,0 +1,13 @@
+label,protocol,net,size_mib,loss,delay_ms,jitter_ms,reorder,cc,streams,extra,trial,status,time_ms,mib_per_s,data_chunks,data_tx,retransmits,efficiency_pct,sha256_ok
+leap,leap,netem,1,0.0,0,0,0,,1,,1,ok,53,18.87,749,749,0,100.0,1
+leap,leap,netem,1,0.1,0,0,0,,1,,1,ok,166,6.02,749,845,96,88.6,1
+tcp,tcp,netem,1,0.0,0,0,0,,1,,1,ok,41,24.39,,,,,1
+tcp,tcp,netem,1,0.1,0,0,0,,1,,1,ok,71,14.08,,,,,1
+leap,leap,netem,1,0.0,0,0,0,,1,,2,ok,53,18.87,749,749,0,100.0,1
+leap,leap,netem,1,0.1,0,0,0,,1,,2,ok,378,2.65,749,831,82,90.1,1
+tcp,tcp,netem,1,0.0,0,0,0,,1,,2,ok,45,22.22,,,,,1
+tcp,tcp,netem,1,0.1,0,0,0,,1,,2,ok,235,4.26,,,,,1
+leap,leap,netem,1,0.0,0,0,0,,1,,3,ok,48,20.83,749,749,0,100.0,1
+leap,leap,netem,1,0.1,0,0,0,,1,,3,ok,376,2.66,749,833,84,89.9,1
+tcp,tcp,netem,1,0.0,0,0,0,,1,,3,ok,46,21.74,,,,,1
+tcp,tcp,netem,1,0.1,0,0,0,,1,,3,ok,655,1.53,,,,,1

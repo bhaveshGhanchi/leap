@@ -10,7 +10,7 @@ public class AppTest {
 
     @Test
     public void headerSizeMatchesDocumentedLayout() {
-        // version(1) + type(1) + seq(4) + payloadLen(4) + crc32(4)
-        assertEquals(14, Config.HEADER_SIZE);
+        // version(1) + type(1) + seq(4) + payloadLen(4) + timestamp(4) + crc32(4)
+        assertEquals(18, Config.HEADER_SIZE);
     }
 }
